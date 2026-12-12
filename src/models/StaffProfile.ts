@@ -12,6 +12,7 @@ export interface IStaffProfile extends Document {
   about?: string;
   experience?: string;
   services: string[];
+  massageClientPreference?: 'male' | 'female' | 'both';
   serviceArea?: string;
   rating: number;
   reviewCount: number;
@@ -54,6 +55,7 @@ const StaffProfileSchema = new Schema<IStaffProfile>(
     about: String,
     experience: String,
     services: [{ type: String }],
+    massageClientPreference: { type: String, enum: ['male', 'female', 'both'], default: 'both' },
     serviceArea: String,
     rating: { type: Number, default: 0 },
     reviewCount: { type: Number, default: 0 },

@@ -46,6 +46,7 @@ const StaffProfileSchema = new mongoose_1.Schema({
     about: String,
     experience: String,
     services: [{ type: String }],
+    massageClientPreference: { type: String, enum: ['male', 'female', 'both'], default: 'both' },
     serviceArea: String,
     rating: { type: Number, default: 0 },
     reviewCount: { type: Number, default: 0 },

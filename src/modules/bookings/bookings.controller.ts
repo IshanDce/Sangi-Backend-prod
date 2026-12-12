@@ -14,6 +14,13 @@ import { parseSlotToMinutes, slotsOverlap, suggestAvailableSlots, SLOT_OCCUPYING
 
 const BOOKING_FEE = 30;
 const COMMISSION_RATE = 0.10; // 10% SANGI platform commission (90% to staff)
+const MASSAGE_SLUGS = new Set([
+  "full_body_massage",
+  "head_shoulder_massage",
+  "deep_tissue_massage",
+  "foot_massage",
+  "ayurvedic_massage",
+]);
 
 // Helper: check if phones should be revealed
 const isContactRevealed = (status: string) =>
@@ -23,7 +30,7 @@ const isContactRevealed = (status: string) =>
 // Creates a draft booking + Razorpay order for ₹30 booking fee
 export const createOrder = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { staffId, service, date, timeSlot, location, lat, lng, notes } = req.body;
+    const { staffId, service, date, timeSlot, location, lat, lng, notes, serviceFor } = req.body;
 
     // Validate staff profile and availability
     const staffProfile = await StaffProfile.findOne({ userId: staffId });
@@ -36,6 +43,26 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
     if (service && staffProfile.services && staffProfile.services.length > 0) {
       if (!staffProfile.services.includes(service)) {
         res.status(400).json({ success: false, message: "Staff does not provide this service" });
+        return;
+      }
+    }
+
+    const cleanSlug = String(service || "").toLowerCase().trim();
+    const isMassageService = MASSAGE_SLUGS.has(cleanSlug) || cleanSlug.includes("massage");
+    if (isMassageService) {
+      if (!serviceFor || !["male", "female"].includes(serviceFor)) {
+        res.status(400).json({
+          success: false,
+          message: "Please select whether the massage booking is for Male or Female.",
+        });
+        return;
+      }
+      const pref = staffProfile.massageClientPreference || "both";
+      if (pref !== "both" && pref !== serviceFor) {
+        res.status(400).json({
+          success: false,
+          message: `Selected staff provides massage service for ${pref === "male" ? "Male" : "Female"} clients only.`,
+        });
         return;
       }
     }
@@ -59,10 +86,10 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
     // ── Time-slot conflict check ──────────────────────────────────────────────
     {
       const dateStart = new Date(date); dateStart.setHours(0, 0, 0, 0);
-      const dateEnd   = new Date(date); dateEnd.setHours(23, 59, 59, 999);
+      const dateEnd = new Date(date); dateEnd.setHours(23, 59, 59, 999);
       const existingBookings = await Booking.find({
         staffId,
-        date:   { $gte: dateStart, $lte: dateEnd },
+        date: { $gte: dateStart, $lte: dateEnd },
         status: { $in: SLOT_OCCUPYING_STATUSES },
       } as any);
       const reqSlot = parseSlotToMinutes(timeSlot);
@@ -112,6 +139,7 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
         customerId: req.user!.id,
         staffId,
         service,
+        ...(serviceFor && ["male", "female"].includes(serviceFor) ? { serviceFor } : {}),
         date: new Date(date),
         timeSlot: normalizeTimeSlot(timeSlot) || timeSlot,
         location,
@@ -207,13 +235,19 @@ export const confirmBookingPayment = async (req: AuthRequest, res: Response): Pr
     const customer = await User.findById(req.user!.id);
     const staff = await User.findById(booking.staffId);
     if (staff?.fcmToken) {
+      const forLabel = booking.serviceFor
+        ? ` (For ${booking.serviceFor === "female" ? "Female" : "Male"})`
+        : "";
       await sendPushNotification({
         userId: String(booking.staffId),
         fcmToken: staff.fcmToken,
         title: "New Booking Request",
-        body: `${customer?.fullName} wants ${booking.service} on ${new Date(booking.date).toDateString()} at ${booking.timeSlot}`,
+        body: `${customer?.fullName} wants ${booking.service}${forLabel} on ${new Date(booking.date).toDateString()} at ${booking.timeSlot}`,
         type: "newBookingRequest",
-        metadata: { bookingId: String(booking._id) },
+        metadata: {
+          bookingId: String(booking._id),
+          ...(booking.serviceFor ? { serviceFor: booking.serviceFor } : {}),
+        },
       });
     }
 
@@ -795,7 +829,7 @@ export const getStaffAvailability = async (req: AuthRequest, res: Response): Pro
       return;
     }
     const dateStart = new Date(date); dateStart.setHours(0, 0, 0, 0);
-    const dateEnd   = new Date(date); dateEnd.setHours(23, 59, 59, 999);
+    const dateEnd = new Date(date); dateEnd.setHours(23, 59, 59, 999);
     const bookings = await Booking.find({
       staffId,
       date: { ['$gte']: dateStart, ['$lte']: dateEnd },

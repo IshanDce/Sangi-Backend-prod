@@ -44,6 +44,7 @@ const BookingSchema = new mongoose_1.Schema({
     customerId: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', required: true },
     staffId: { type: mongoose_1.Schema.Types.ObjectId, ref: 'User', required: true },
     service: { type: String, required: true },
+    serviceFor: { type: String, enum: ['male', 'female'] },
     date: { type: Date, required: true },
     timeSlot: { type: String, required: true },
     location: { type: String, required: true },

@@ -14,6 +14,7 @@ export interface IBooking extends Document {
   customerId: mongoose.Types.ObjectId;
   staffId: mongoose.Types.ObjectId;
   service: string;
+  serviceFor?: 'male' | 'female';
   date: Date;
   timeSlot: string;
   location: string;
@@ -34,6 +35,7 @@ const BookingSchema = new Schema<IBooking>(
     customerId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     staffId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     service: { type: String, required: true },
+    serviceFor: { type: String, enum: ['male', 'female'] },
     date: { type: Date, required: true },
     timeSlot: { type: String, required: true },
     location: { type: String, required: true },

@@ -5,6 +5,7 @@ export interface IStaffProfile extends Document {
     about?: string;
     experience?: string;
     services: string[];
+    massageClientPreference?: 'male' | 'female' | 'both';
     serviceArea?: string;
     rating: number;
     reviewCount: number;

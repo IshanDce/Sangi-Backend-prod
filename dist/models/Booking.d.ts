@@ -5,6 +5,7 @@ export interface IBooking extends Document {
     customerId: mongoose.Types.ObjectId;
     staffId: mongoose.Types.ObjectId;
     service: string;
+    serviceFor?: 'male' | 'female';
     date: Date;
     timeSlot: string;
     location: string;

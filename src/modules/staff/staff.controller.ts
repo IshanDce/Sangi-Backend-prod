@@ -33,10 +33,14 @@ export const registerStep1 = async (req: Request, res: Response): Promise<void> 
 // ─── Step 2: PUT /api/v1/staff/register/step2-services
 export const registerStep2Services = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { services } = req.body;
+    const { services, massageClientPreference } = req.body;
+    const updateFields: Record<string, unknown> = { services };
+    if (['male', 'female', 'both'].includes(massageClientPreference)) {
+      updateFields.massageClientPreference = massageClientPreference;
+    }
     const profile = await StaffProfile.findOneAndUpdate(
       { userId: req.user!.id },
-      { services },
+      updateFields,
       { new: true }
     );
     res.json({ success: true, staffProfile: profile });
@@ -91,9 +95,15 @@ export const registerStep4Kyc = async (req: AuthRequest, res: Response): Promise
 // radius (optional) — search radius in km, default 20, clamped 5–50.
 export const searchStaff = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { service, lat, lng, radius } = req.query;
+    const { service, lat, lng, radius, massageFor } = req.query;
     const matchStage: Record<string, unknown> = { kycStatus: { $in: ["approved", "pending", "not_submitted"] } };
     if (service) matchStage.services = service;
+    if (massageFor === "male" || massageFor === "female") {
+      matchStage.$or = [
+        { massageClientPreference: { $in: [massageFor, "both", null] } },
+        { massageClientPreference: { $exists: false } },
+      ];
+    }
 
     // ─── Resolve origin coordinates ───
     let latitude: number | undefined;
@@ -164,6 +174,7 @@ export const searchStaff = async (req: Request, res: Response): Promise<void> =>
             rating: 1,
             reviewCount: 1,
             services: 1,
+            massageClientPreference: { $ifNull: ["$massageClientPreference", "both"] },
             about: 1,
             experience: 1,
             serviceArea: 1,
@@ -198,6 +209,7 @@ export const searchStaff = async (req: Request, res: Response): Promise<void> =>
           rating: p.rating,
           reviewCount: p.reviewCount,
           services: p.services,
+          massageClientPreference: p.massageClientPreference || "both",
           about: p.about,
           experience: p.experience,
           serviceArea: p.serviceArea,
@@ -279,8 +291,16 @@ export const updateMyProfile = async (req: AuthRequest, res: Response): Promise<
 // ─── PUT /api/v1/staff/me/services
 export const updateMyServices = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { services } = req.body;
-    const profile = await StaffProfile.findOneAndUpdate({ userId: req.user!.id }, { services }, { new: true });
+    const { services, massageClientPreference } = req.body;
+    const updateFields: Record<string, unknown> = { services };
+    if (['male', 'female', 'both'].includes(massageClientPreference)) {
+      updateFields.massageClientPreference = massageClientPreference;
+    }
+    const profile = await StaffProfile.findOneAndUpdate(
+      { userId: req.user!.id },
+      updateFields,
+      { new: true }
+    );
     res.json({ success: true, profile });
   } catch (err) {
     res.status(500).json({ success: false, message: String(err) });

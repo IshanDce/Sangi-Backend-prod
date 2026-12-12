@@ -14,13 +14,20 @@ const fcm_1 = require("../../utils/fcm");
 const timeSlot_1 = require("../../utils/timeSlot");
 const BOOKING_FEE = 30;
 const COMMISSION_RATE = 0.10; // 10% SANGI platform commission (90% to staff)
+const MASSAGE_SLUGS = new Set([
+    "full_body_massage",
+    "head_shoulder_massage",
+    "deep_tissue_massage",
+    "foot_massage",
+    "ayurvedic_massage",
+]);
 // Helper: check if phones should be revealed
 const isContactRevealed = (status) => ["accepted", "ongoing", "serviceCompleted", "paymentPending", "paymentCompleted", "completed"].includes(status);
 // --- POST /api/v1/bookings/create-order
 // Creates a draft booking + Razorpay order for ₹30 booking fee
 const createOrder = async (req, res) => {
     try {
-        const { staffId, service, date, timeSlot, location, lat, lng, notes } = req.body;
+        const { staffId, service, date, timeSlot, location, lat, lng, notes, serviceFor } = req.body;
         // Validate staff profile and availability
         const staffProfile = await StaffProfile_1.StaffProfile.findOne({ userId: staffId });
         if (!staffProfile) {
@@ -31,6 +38,25 @@ const createOrder = async (req, res) => {
         if (service && staffProfile.services && staffProfile.services.length > 0) {
             if (!staffProfile.services.includes(service)) {
                 res.status(400).json({ success: false, message: "Staff does not provide this service" });
+                return;
+            }
+        }
+        const cleanSlug = String(service || "").toLowerCase().trim();
+        const isMassageService = MASSAGE_SLUGS.has(cleanSlug) || cleanSlug.includes("massage");
+        if (isMassageService) {
+            if (!serviceFor || !["male", "female"].includes(serviceFor)) {
+                res.status(400).json({
+                    success: false,
+                    message: "Please select whether the massage booking is for Male or Female.",
+                });
+                return;
+            }
+            const pref = staffProfile.massageClientPreference || "both";
+            if (pref !== "both" && pref !== serviceFor) {
+                res.status(400).json({
+                    success: false,
+                    message: `Selected staff provides massage service for ${pref === "male" ? "Male" : "Female"} clients only.`,
+                });
                 return;
             }
         }
@@ -104,6 +130,7 @@ const createOrder = async (req, res) => {
                 customerId: req.user.id,
                 staffId,
                 service,
+                ...(serviceFor && ["male", "female"].includes(serviceFor) ? { serviceFor } : {}),
                 date: new Date(date),
                 timeSlot: (0, timeSlot_1.normalizeTimeSlot)(timeSlot) || timeSlot,
                 location,
@@ -192,13 +219,19 @@ const confirmBookingPayment = async (req, res) => {
         const customer = await User_1.User.findById(req.user.id);
         const staff = await User_1.User.findById(booking.staffId);
         if (staff?.fcmToken) {
+            const forLabel = booking.serviceFor
+                ? ` (For ${booking.serviceFor === "female" ? "Female" : "Male"})`
+                : "";
             await (0, fcm_1.sendPushNotification)({
                 userId: String(booking.staffId),
                 fcmToken: staff.fcmToken,
                 title: "New Booking Request",
-                body: `${customer?.fullName} wants ${booking.service} on ${new Date(booking.date).toDateString()} at ${booking.timeSlot}`,
+                body: `${customer?.fullName} wants ${booking.service}${forLabel} on ${new Date(booking.date).toDateString()} at ${booking.timeSlot}`,
                 type: "newBookingRequest",
-                metadata: { bookingId: String(booking._id) },
+                metadata: {
+                    bookingId: String(booking._id),
+                    ...(booking.serviceFor ? { serviceFor: booking.serviceFor } : {}),
+                },
             });
         }
         res.json({ success: true, booking });
