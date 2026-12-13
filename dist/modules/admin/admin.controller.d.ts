@@ -8,6 +8,7 @@ export declare const getCustomerById: (req: AuthRequest, res: Response) => Promi
 export declare const getStaff: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const getStaffById: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const updateStaffKyc: (req: AuthRequest, res: Response) => Promise<void>;
+export declare const updateStaffPoliceVerification: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const toggleBlockUser: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const getBookings: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const getBookingById: (req: AuthRequest, res: Response) => Promise<void>;

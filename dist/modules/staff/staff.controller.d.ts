@@ -4,6 +4,7 @@ export declare const registerStep1: (req: Request, res: Response) => Promise<voi
 export declare const registerStep2Services: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const registerStep3Availability: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const registerStep4Kyc: (req: AuthRequest, res: Response) => Promise<void>;
+export declare const submitPoliceVerification: (req: AuthRequest, res: Response) => Promise<void>;
 export declare const searchStaff: (req: Request, res: Response) => Promise<void>;
 export declare const getStaffProfile: (req: Request, res: Response) => Promise<void>;
 export declare const getMyProfile: (req: AuthRequest, res: Response) => Promise<void>;

@@ -7,6 +7,22 @@ import { AuthRequest } from "../../middleware/auth";
 import { processReferral } from "../../helpers/referral";
 import { imagekit } from "../../config/imagekit";
 
+const MASSAGE_SLUGS = new Set([
+  "full_body_massage",
+  "head_shoulder_massage",
+  "deep_tissue_massage",
+  "foot_massage",
+  "ayurvedic_massage",
+]);
+
+const hasMassageService = (services?: string[]): boolean => {
+  if (!Array.isArray(services)) return false;
+  return services.some((s) => {
+    const clean = String(s || "").toLowerCase().trim();
+    return MASSAGE_SLUGS.has(clean) || clean.includes("massage");
+  });
+};
+
 // ─── Step 1: POST /api/v1/staff/register/step1
 export const registerStep1 = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -64,26 +80,126 @@ export const registerStep3Availability = async (req: AuthRequest, res: Response)
   }
 };
 
-// ─── Step 4: POST /api/v1/staff/register/step4-kyc  (multipart: aadhaarFront, aadhaarBack, panCard)
+// ─── Step 4: POST /api/v1/staff/register/step4-kyc  (multipart: aadhaarFront, aadhaarBack, panCard, optional policeVerification)
 export const registerStep4Kyc = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+    const files = (req.files as { [fieldname: string]: Express.Multer.File[] }) || {};
+    const existingProfile = await StaffProfile.findOne({ userId: req.user!.id });
+    const needsPolice = hasMassageService(existingProfile?.services);
+
+    if (
+      needsPolice &&
+      !files.policeVerification?.[0] &&
+      !existingProfile?.policeVerification?.documentUrl
+    ) {
+      res.status(400).json({
+        success: false,
+        message: "Police Verification Certificate (Image or PDF) is required for Massage & Spa services.",
+      });
+      return;
+    }
+
     const uploadFile = async (file: Express.Multer.File, folder: string, name: string) => {
+      const isPdf = file.mimetype === "application/pdf";
+      const ext = isPdf ? "pdf" : file.mimetype === "image/png" ? "png" : "jpg";
       const b64 = file.buffer.toString("base64");
-      const r = await imagekit.upload({ file: b64, fileName: `${name}_${req.user!.id}_${Date.now()}.jpg`, folder });
-      return r.url;
+      const r = await imagekit.upload({
+        file: b64,
+        fileName: `${name}_${req.user!.id}_${Date.now()}.${ext}`,
+        folder,
+      });
+      return { url: r.url, fileType: (isPdf ? "pdf" : "image") as "pdf" | "image" };
     };
 
-    const aadhaarFrontUrl = files.aadhaarFront ? await uploadFile(files.aadhaarFront[0], "/sangi/kyc/aadhaar/", "aadhaar_front") : undefined;
-    const aadhaarBackUrl = files.aadhaarBack ? await uploadFile(files.aadhaarBack[0], "/sangi/kyc/aadhaar/", "aadhaar_back") : undefined;
-    const panCardUrl = files.panCard ? await uploadFile(files.panCard[0], "/sangi/kyc/pan/", "pan") : undefined;
+    const aadhaarFrontRes = files.aadhaarFront?.[0]
+      ? await uploadFile(files.aadhaarFront[0], "/sangi/kyc/aadhaar/", "aadhaar_front")
+      : undefined;
+    const aadhaarBackRes = files.aadhaarBack?.[0]
+      ? await uploadFile(files.aadhaarBack[0], "/sangi/kyc/aadhaar/", "aadhaar_back")
+      : undefined;
+    const panCardRes = files.panCard?.[0]
+      ? await uploadFile(files.panCard[0], "/sangi/kyc/pan/", "pan")
+      : undefined;
+    const policeRes = files.policeVerification?.[0]
+      ? await uploadFile(files.policeVerification[0], "/sangi/kyc/police/", "police_verification")
+      : undefined;
+
+    const updatePayload: Record<string, unknown> = {
+      kycStatus: "pending",
+      ...(aadhaarFrontRes ? { "kyc.aadhaarFrontUrl": aadhaarFrontRes.url } : {}),
+      ...(aadhaarBackRes ? { "kyc.aadhaarBackUrl": aadhaarBackRes.url } : {}),
+      ...(panCardRes ? { "kyc.panCardUrl": panCardRes.url } : {}),
+    };
+
+    if (policeRes) {
+      updatePayload.policeVerificationStatus = "pending";
+      updatePayload.isPoliceVerified = false;
+      updatePayload.policeVerification = {
+        documentUrl: policeRes.url,
+        fileType: policeRes.fileType,
+        submittedAt: new Date(),
+      };
+    }
 
     const profile = await StaffProfile.findOneAndUpdate(
       { userId: req.user!.id },
-      { kycStatus: "pending", "kyc.aadhaarFrontUrl": aadhaarFrontUrl, "kyc.aadhaarBackUrl": aadhaarBackUrl, "kyc.panCardUrl": panCardUrl },
+      updatePayload,
       { new: true }
     );
-    res.json({ success: true, kycStatus: "pending", staffProfile: profile });
+    res.json({
+      success: true,
+      kycStatus: "pending",
+      policeVerificationStatus: profile?.policeVerificationStatus || "not_submitted",
+      staffProfile: profile,
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, message: String(err) });
+  }
+};
+
+// ─── POST /api/v1/staff/me/police-verification (pre-existing or re-uploading staff)
+export const submitPoliceVerification = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ success: false, message: "Please select a Police Verification Image or PDF file." });
+      return;
+    }
+
+    const isPdf = file.mimetype === "application/pdf";
+    const ext = isPdf ? "pdf" : file.mimetype === "image/png" ? "png" : "jpg";
+    const b64 = file.buffer.toString("base64");
+    const uploaded = await imagekit.upload({
+      file: b64,
+      fileName: `police_verification_${req.user!.id}_${Date.now()}.${ext}`,
+      folder: "/sangi/kyc/police/",
+    });
+
+    const profile = await StaffProfile.findOneAndUpdate(
+      { userId: req.user!.id },
+      {
+        policeVerificationStatus: "pending",
+        isPoliceVerified: false,
+        policeVerification: {
+          documentUrl: uploaded.url,
+          fileType: isPdf ? "pdf" : "image",
+          submittedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!profile) {
+      res.status(404).json({ success: false, message: "Staff profile not found" });
+      return;
+    }
+
+    res.json({
+      success: true,
+      message: "Police verification submitted for Admin review.",
+      policeVerificationStatus: "pending",
+      profile,
+    });
   } catch (err) {
     res.status(500).json({ success: false, message: String(err) });
   }
@@ -97,7 +213,15 @@ export const searchStaff = async (req: Request, res: Response): Promise<void> =>
   try {
     const { service, lat, lng, radius, massageFor } = req.query;
     const matchStage: Record<string, unknown> = { kycStatus: { $in: ["approved", "pending", "not_submitted"] } };
-    if (service) matchStage.services = service;
+    if (service) {
+      matchStage.services = service;
+      const cleanSvc = String(service).toLowerCase().trim();
+      if (MASSAGE_SLUGS.has(cleanSvc) || cleanSvc.includes("massage")) {
+        // Strict Safety Gate: Only Police-Verified staff appear to customers for Massage & Spa
+        matchStage.policeVerificationStatus = "approved";
+        matchStage.isPoliceVerified = true;
+      }
+    }
     if (massageFor === "male" || massageFor === "female") {
       matchStage.$or = [
         { massageClientPreference: { $in: [massageFor, "both", null] } },
@@ -181,6 +305,8 @@ export const searchStaff = async (req: Request, res: Response): Promise<void> =>
             availability: 1,
             isKycVerified: { $eq: ["$kycStatus", "approved"] },
             kycStatus: 1,
+            isPoliceVerified: { $eq: ["$policeVerificationStatus", "approved"] },
+            policeVerificationStatus: { $ifNull: ["$policeVerificationStatus", "not_submitted"] },
             distanceKm: { $divide: ["$distMeters", 1000] },
           },
         },
@@ -216,6 +342,8 @@ export const searchStaff = async (req: Request, res: Response): Promise<void> =>
           availability: p.availability,
           isKycVerified: p.kycStatus === "approved",
           kycStatus: p.kycStatus,
+          isPoliceVerified: p.policeVerificationStatus === "approved",
+          policeVerificationStatus: p.policeVerificationStatus || "not_submitted",
           distanceKm: null,
         };
       });

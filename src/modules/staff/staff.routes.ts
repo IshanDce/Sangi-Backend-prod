@@ -1,13 +1,14 @@
 import { Router } from "express";
 import {
   registerStep1, registerStep2Services, registerStep3Availability, registerStep4Kyc,
+  submitPoliceVerification,
   searchStaff, getStaffProfile, getMyProfile, updateMyProfile, updateMyServices, updateMyAvailability,
   updateBankAccount, updateMyLocation,
   uploadPortfolio, deletePortfolioImage,
 } from "./staff.controller";
 
 import { protect, requireRole } from "../../middleware/auth";
-import { upload } from "../../middleware/upload";
+import { upload, uploadDocument } from "../../middleware/upload";
 
 const router = Router();
 
@@ -22,8 +23,20 @@ router.post(
   "/register/step4-kyc",
   protect,
   requireRole("staff"),
-  upload.fields([{ name: "aadhaarFront" }, { name: "aadhaarBack" }, { name: "panCard" }]),
+  uploadDocument.fields([
+    { name: "aadhaarFront" },
+    { name: "aadhaarBack" },
+    { name: "panCard" },
+    { name: "policeVerification" },
+  ]),
   registerStep4Kyc
+);
+router.post(
+  "/me/police-verification",
+  protect,
+  requireRole("staff"),
+  uploadDocument.single("policeVerification"),
+  submitPoliceVerification
 );
 router.get("/me/profile", protect, requireRole("staff"), getMyProfile);
 router.put("/me/profile", protect, requireRole("staff"), updateMyProfile);

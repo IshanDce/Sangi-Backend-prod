@@ -9,6 +9,7 @@ import {
   getStaff,
   getStaffById,
   updateStaffKyc,
+  updateStaffPoliceVerification,
   toggleBlockUser,
   getBookings,
   getBookingById,
@@ -44,6 +45,7 @@ router.get('/customers/:id', getCustomerById);
 router.get('/staff', getStaff);
 router.get('/staff/:id', getStaffById);
 router.put('/staff/:id/kyc', updateStaffKyc);
+router.put('/staff/:id/police-verification', updateStaffPoliceVerification);
 
 // User Blocking
 router.put('/users/:id/block', toggleBlockUser);

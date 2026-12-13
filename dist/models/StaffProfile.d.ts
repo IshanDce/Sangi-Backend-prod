@@ -17,6 +17,15 @@ export interface IStaffProfile extends Document {
         panCardUrl?: string;
         rejectionReason?: string;
     };
+    isPoliceVerified: boolean;
+    policeVerificationStatus: 'not_submitted' | 'pending' | 'approved' | 'rejected';
+    policeVerification?: {
+        documentUrl?: string;
+        fileType?: 'image' | 'pdf';
+        rejectionReason?: string;
+        submittedAt?: Date;
+        reviewedAt?: Date;
+    };
     availability: {
         monday: {
             isAvailable: boolean;

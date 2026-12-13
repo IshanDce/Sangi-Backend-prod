@@ -11,7 +11,13 @@ router.get("/search", auth_1.protect, staff_controller_1.searchStaff);
 // Staff-only (Must be defined BEFORE /:staffId/profile)
 router.put("/register/step2-services", auth_1.protect, (0, auth_1.requireRole)("staff"), staff_controller_1.registerStep2Services);
 router.put("/register/step3-availability", auth_1.protect, (0, auth_1.requireRole)("staff"), staff_controller_1.registerStep3Availability);
-router.post("/register/step4-kyc", auth_1.protect, (0, auth_1.requireRole)("staff"), upload_1.upload.fields([{ name: "aadhaarFront" }, { name: "aadhaarBack" }, { name: "panCard" }]), staff_controller_1.registerStep4Kyc);
+router.post("/register/step4-kyc", auth_1.protect, (0, auth_1.requireRole)("staff"), upload_1.uploadDocument.fields([
+    { name: "aadhaarFront" },
+    { name: "aadhaarBack" },
+    { name: "panCard" },
+    { name: "policeVerification" },
+]), staff_controller_1.registerStep4Kyc);
+router.post("/me/police-verification", auth_1.protect, (0, auth_1.requireRole)("staff"), upload_1.uploadDocument.single("policeVerification"), staff_controller_1.submitPoliceVerification);
 router.get("/me/profile", auth_1.protect, (0, auth_1.requireRole)("staff"), staff_controller_1.getMyProfile);
 router.put("/me/profile", auth_1.protect, (0, auth_1.requireRole)("staff"), staff_controller_1.updateMyProfile);
 router.put("/me/services", auth_1.protect, (0, auth_1.requireRole)("staff"), staff_controller_1.updateMyServices);

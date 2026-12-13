@@ -24,6 +24,15 @@ export interface IStaffProfile extends Document {
     panCardUrl?: string;
     rejectionReason?: string;
   };
+  isPoliceVerified: boolean;
+  policeVerificationStatus: 'not_submitted' | 'pending' | 'approved' | 'rejected';
+  policeVerification?: {
+    documentUrl?: string;
+    fileType?: 'image' | 'pdf';
+    rejectionReason?: string;
+    submittedAt?: Date;
+    reviewedAt?: Date;
+  };
   availability: {
     monday: { isAvailable: boolean; start: string; end: string };
     tuesday: { isAvailable: boolean; start: string; end: string };
@@ -66,6 +75,19 @@ const StaffProfileSchema = new Schema<IStaffProfile>(
       aadhaarBackUrl: String,
       panCardUrl: String,
       rejectionReason: String,
+    },
+    isPoliceVerified: { type: Boolean, default: false },
+    policeVerificationStatus: {
+      type: String,
+      enum: ['not_submitted', 'pending', 'approved', 'rejected'],
+      default: 'not_submitted',
+    },
+    policeVerification: {
+      documentUrl: String,
+      fileType: { type: String, enum: ['image', 'pdf'] },
+      rejectionReason: String,
+      submittedAt: Date,
+      reviewedAt: Date,
     },
     availability: {
       monday: { type: DayScheduleSchema, default: { isAvailable: true, start: '09:00', end: '19:00' } },

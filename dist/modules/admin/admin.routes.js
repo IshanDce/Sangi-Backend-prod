@@ -17,6 +17,7 @@ router.get('/customers/:id', admin_controller_1.getCustomerById);
 router.get('/staff', admin_controller_1.getStaff);
 router.get('/staff/:id', admin_controller_1.getStaffById);
 router.put('/staff/:id/kyc', admin_controller_1.updateStaffKyc);
+router.put('/staff/:id/police-verification', admin_controller_1.updateStaffPoliceVerification);
 // User Blocking
 router.put('/users/:id/block', admin_controller_1.toggleBlockUser);
 // Bookings & Live GPS

@@ -65,6 +65,13 @@ export const createOrder = async (req: AuthRequest, res: Response): Promise<void
         });
         return;
       }
+      if (staffProfile.policeVerificationStatus !== "approved" || !staffProfile.isPoliceVerified) {
+        res.status(403).json({
+          success: false,
+          message: "This staff partner's Police Verification is not yet approved for Massage & Spa bookings.",
+        });
+        return;
+      }
     }
 
     // Check staff availability for the requested day

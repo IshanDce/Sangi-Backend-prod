@@ -89,6 +89,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
       totalCustomers,
       totalStaff,
       pendingKycCount,
+      pendingPoliceCount,
       approvedStaffCount,
       totalBookings,
       ongoingBookings,
@@ -99,6 +100,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
       User.countDocuments({ role: 'customer' }),
       User.countDocuments({ role: 'staff' }),
       StaffProfile.countDocuments({ kycStatus: 'pending' }),
+      StaffProfile.countDocuments({ policeVerificationStatus: 'pending' }),
       StaffProfile.countDocuments({ kycStatus: 'approved' }),
       Booking.countDocuments(),
       Booking.countDocuments({ status: { $in: ['accepted', 'ongoing'] } }),
@@ -144,6 +146,7 @@ export const getDashboardStats = async (req: AuthRequest, res: Response): Promis
         totalCustomers,
         totalStaff,
         pendingKycCount,
+        pendingPoliceCount,
         incompleteKycCount,
         approvedStaffCount,
         totalBookings,
@@ -256,7 +259,7 @@ export const getCustomerById = async (req: AuthRequest, res: Response): Promise<
 // GET /api/v1/admin/staff
 export const getStaff = async (req: AuthRequest, res: Response): Promise<void> => {
   try {
-    const { search, kycStatus, isBlocked, service, page = 1, limit = 20 } = req.query;
+    const { search, kycStatus, policeVerificationStatus, isBlocked, service, page = 1, limit = 20 } = req.query;
     const userQuery: any = { role: 'staff' };
 
     if (search) {
@@ -279,6 +282,9 @@ export const getStaff = async (req: AuthRequest, res: Response): Promise<void> =
     if (kycStatus && kycStatus !== 'all' && kycStatus !== 'not_submitted') {
       profileQuery.kycStatus = kycStatus;
     }
+    if (policeVerificationStatus && policeVerificationStatus !== 'all' && policeVerificationStatus !== 'not_submitted') {
+      profileQuery.policeVerificationStatus = policeVerificationStatus;
+    }
     if (service && service !== 'all') {
       profileQuery.services = service;
     }
@@ -286,27 +292,35 @@ export const getStaff = async (req: AuthRequest, res: Response): Promise<void> =
     const profiles = await StaffProfile.find(profileQuery);
     const profileMap = new Map(profiles.map((p) => [p.userId.toString(), p]));
 
-    // Match filtered results (include all staff if kycStatus not filtered or not_submitted)
+    // Match filtered results
     let matched: any[] = [];
-    if (kycStatus && kycStatus !== 'all') {
-      if (kycStatus === 'not_submitted') {
-        matched = staffUsers
-          .filter((u) => {
-            const prof = profileMap.get(u._id.toString());
-            return !prof || prof.kycStatus === 'not_submitted';
-          })
-          .map((u) => ({
-            ...u.toObject(),
-            profile: profileMap.get(u._id.toString()) || null,
-          }));
-      } else {
-        matched = staffUsers
-          .filter((u) => profileMap.has(u._id.toString()))
-          .map((u) => ({
-            ...u.toObject(),
-            profile: profileMap.get(u._id.toString()),
-          }));
-      }
+    const hasKycFilter = Boolean(kycStatus && kycStatus !== 'all');
+    const hasPoliceFilter = Boolean(policeVerificationStatus && policeVerificationStatus !== 'all');
+
+    if (hasKycFilter || hasPoliceFilter) {
+      matched = staffUsers
+        .filter((u) => {
+          const prof = profileMap.get(u._id.toString());
+          if (hasKycFilter) {
+            if (kycStatus === 'not_submitted') {
+              if (prof && prof.kycStatus !== 'not_submitted') return false;
+            } else if (!prof) {
+              return false;
+            }
+          }
+          if (hasPoliceFilter) {
+            if (policeVerificationStatus === 'not_submitted') {
+              if (prof && prof.policeVerificationStatus && prof.policeVerificationStatus !== 'not_submitted') return false;
+            } else if (!prof) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .map((u) => ({
+          ...u.toObject(),
+          profile: profileMap.get(u._id.toString()) || null,
+        }));
     } else {
       matched = staffUsers.map((u) => ({
         ...u.toObject(),
@@ -437,6 +451,78 @@ export const updateStaffKyc = async (req: AuthRequest, res: Response): Promise<v
       res.json({
         success: true,
         message: `${user.fullName}'s KYC has been rejected.`,
+        profile,
+      });
+    }
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// PUT /api/v1/admin/staff/:id/police-verification (Approve or Reject Police Verification for Massage & Spa)
+export const updateStaffPoliceVerification = async (req: AuthRequest, res: Response): Promise<void> => {
+  try {
+    const { action, rejectionReason } = req.body;
+    if (!['approve', 'reject'].includes(action)) {
+      res.status(400).json({ success: false, message: "Action must be 'approve' or 'reject'" });
+      return;
+    }
+
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      res.status(404).json({ success: false, message: 'User not found' });
+      return;
+    }
+
+    const profile = await StaffProfile.findOne({ userId: user._id });
+    if (!profile) {
+      res.status(404).json({ success: false, message: 'Staff profile not found' });
+      return;
+    }
+
+    if (action === 'approve') {
+      if (!profile.policeVerification?.documentUrl) {
+        res.status(400).json({ success: false, message: 'Staff has not uploaded a Police Verification document yet' });
+        return;
+      }
+      profile.policeVerificationStatus = 'approved';
+      profile.isPoliceVerified = true;
+      profile.policeVerification.rejectionReason = undefined;
+      profile.policeVerification.reviewedAt = new Date();
+      await profile.save();
+
+      await sendPushNotification({
+        userId: user._id.toString(),
+        fcmToken: user.fcmToken,
+        title: 'Police Verification Approved 🛡️',
+        body: 'Congratulations! Your Police Verification is approved. You are now visible to customers for Massage & Spa bookings.',
+        type: 'police_verification_approved',
+      });
+
+      res.json({
+        success: true,
+        message: `${user.fullName}'s Police Verification has been APPROVED.`,
+        profile,
+      });
+    } else {
+      profile.policeVerificationStatus = 'rejected';
+      profile.isPoliceVerified = false;
+      if (!profile.policeVerification) profile.policeVerification = {};
+      profile.policeVerification.rejectionReason = rejectionReason || 'Police Verification document is unclear or invalid';
+      profile.policeVerification.reviewedAt = new Date();
+      await profile.save();
+
+      await sendPushNotification({
+        userId: user._id.toString(),
+        fcmToken: user.fcmToken,
+        title: 'Police Verification Rejected ⚠️',
+        body: `Police Verification rejected: ${profile.policeVerification.rejectionReason}. Please re-upload in My Services.`,
+        type: 'police_verification_rejected',
+      });
+
+      res.json({
+        success: true,
+        message: `${user.fullName}'s Police Verification has been rejected.`,
         profile,
       });
     }
